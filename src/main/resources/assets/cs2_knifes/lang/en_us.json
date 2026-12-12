@@ -8,8 +8,9 @@
   "cs2_knifes.menu.drag": "Drag to rotate",
   "cs2_knifes.menu.save_failed": "Could not save your selection",
   "cs2_knifes.knife.vanilla": "Original sword",
-  "cs2_knifes.knife.folding": "Amethyst Folder",
-  "cs2_knifes.knife.hook": "Jade Hook",
-  "cs2_knifes.knife.tanto": "Copper Tanto",
-  "cs2_knifes.knife.shard": "Glacier Shard"
+  "cs2_knifes.menu.skin": "Skin",
+  "cs2_knifes.menu.play": "Play inspection",
+  "cs2_knifes.menu.import": "Drop the knife ZIP here",
+  "cs2_knifes.menu.import_failed": "Could not import the knife ZIP",
+  "cs2_knifes.menu.default_skin": "Default"
 }

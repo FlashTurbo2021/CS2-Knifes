@@ -8,8 +8,9 @@
   "cs2_knifes.menu.drag": "Зажмите ЛКМ и потяните",
   "cs2_knifes.menu.save_failed": "Не удалось сохранить выбор",
   "cs2_knifes.knife.vanilla": "Обычный меч",
-  "cs2_knifes.knife.folding": "Аметистовый складной",
-  "cs2_knifes.knife.hook": "Нефритовый крюк",
-  "cs2_knifes.knife.tanto": "Медный танто",
-  "cs2_knifes.knife.shard": "Ледяной осколок"
+  "cs2_knifes.menu.skin": "Скин",
+  "cs2_knifes.menu.play": "Показать осмотр",
+  "cs2_knifes.menu.import": "Перетащи ZIP с ножами сюда",
+  "cs2_knifes.menu.import_failed": "Не удалось импортировать ZIP",
+  "cs2_knifes.menu.default_skin": "Стандартный"
 }
