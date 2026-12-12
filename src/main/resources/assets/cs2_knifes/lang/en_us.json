@@ -1,0 +1,15 @@
+{
+  "key.category.cs2_knifes.controls": "CS2 Knifes",
+  "key.cs2_knifes.menu": "Knife menu",
+  "key.cs2_knifes.inspect": "Inspect held knife",
+  "cs2_knifes.menu.model": "Appearance",
+  "cs2_knifes.menu.apply": "Apply",
+  "cs2_knifes.menu.cancel": "Cancel",
+  "cs2_knifes.menu.drag": "Drag to rotate",
+  "cs2_knifes.menu.save_failed": "Could not save your selection",
+  "cs2_knifes.knife.vanilla": "Original sword",
+  "cs2_knifes.knife.folding": "Amethyst Folder",
+  "cs2_knifes.knife.hook": "Jade Hook",
+  "cs2_knifes.knife.tanto": "Copper Tanto",
+  "cs2_knifes.knife.shard": "Glacier Shard"
+}

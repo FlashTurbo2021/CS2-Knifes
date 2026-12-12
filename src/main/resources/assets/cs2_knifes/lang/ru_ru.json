@@ -1,0 +1,15 @@
+{
+  "key.category.cs2_knifes.controls": "CS2 Knifes",
+  "key.cs2_knifes.menu": "Меню ножей",
+  "key.cs2_knifes.inspect": "Осмотреть нож в руке",
+  "cs2_knifes.menu.model": "Модель",
+  "cs2_knifes.menu.apply": "Применить",
+  "cs2_knifes.menu.cancel": "Отмена",
+  "cs2_knifes.menu.drag": "Зажмите ЛКМ и потяните",
+  "cs2_knifes.menu.save_failed": "Не удалось сохранить выбор",
+  "cs2_knifes.knife.vanilla": "Обычный меч",
+  "cs2_knifes.knife.folding": "Аметистовый складной",
+  "cs2_knifes.knife.hook": "Нефритовый крюк",
+  "cs2_knifes.knife.tanto": "Медный танто",
+  "cs2_knifes.knife.shard": "Ледяной осколок"
+}
