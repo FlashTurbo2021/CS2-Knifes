@@ -12,7 +12,9 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 
-record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Vector3f center, float fit, boolean lengthAlongX) {
+record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnchor rightArm, ArmAnchor leftArm,
+                     Vector3f center, float fit, boolean lengthAlongX) {
+    record ArmAnchor(int bone, Vector3f center) {}
     record Bone(String name, int parent, Vector3f pivot, Vector3f rotation, List<Face> faces) {}
     record Face(Vector3f[] vertices, Vector3f normal, float u, float v, float width, float height) {}
     record Keyframe(Vector3f before, Vector3f after, boolean smooth) {}
@@ -48,6 +50,9 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Vector3f center, 
         var minimum = new Vector3f(Float.POSITIVE_INFINITY);
         var maximum = new Vector3f(Float.NEGATIVE_INFINITY);
 
+        var restPose = new ArrayList<Matrix4f>();
+        ArmAnchor rightArm = null;
+        ArmAnchor leftArm = null;
         for (var element : geometry.getAsJsonArray("bones")) {
             var source = element.getAsJsonObject();
             String name = source.get("name").getAsString();
@@ -58,22 +63,43 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Vector3f center, 
                     addCube(cube.getAsJsonObject(), faces, textureWidth, textureHeight);
                 }
             }
+            int index = bones.size();
+            var pivot = vector(source.get("pivot"), 0);
+            var rotation = vector(source.get("rotation"), 0);
+            var transform = around(pivot, rotation, new Vector3f(), new Vector3f(1));
+            if (parent >= 0) transform.mulLocal(restPose.get(parent));
+            restPose.add(transform);
             for (Face face : faces) {
                 for (Vector3f vertex : face.vertices()) {
-                    minimum.min(vertex);
-                    maximum.max(vertex);
+                    var position = transform.transformPosition(vertex, new Vector3f());
+                    minimum.min(position);
+                    maximum.max(position);
                 }
             }
-            indexes.put(name, bones.size());
-            bones.add(new Bone(name, parent, vector(source.get("pivot"), 0), vector(source.get("rotation"), 0), List.copyOf(faces)));
+            if (name.equals("righthand_pos")) rightArm = armAnchor(index, source, pivot, 1);
+            if (name.equals("lefthand_pos")) leftArm = armAnchor(index, source, pivot, -1);
+            indexes.put(name, index);
+            bones.add(new Bone(name, parent, pivot, rotation, List.copyOf(faces)));
         }
         Vector3f size = new Vector3f(maximum).sub(minimum);
         float extent = Math.max(size.x, Math.max(size.y, size.z));
         if (!Float.isFinite(extent) || extent <= 0) {
             throw new IllegalArgumentException("Invalid knife geometry bounds");
         }
-        return new KnifeGeometry(List.copyOf(bones), readClips(animations), minimum.lerp(maximum, 0.5f),
-                0.85f / extent, size.x > size.z * 1.05f);
+        var clips = animations.getAsJsonObject("animations");
+        var idle = clips.has("static_idle") ? readClip(clips.getAsJsonObject("static_idle")) : null;
+        return new KnifeGeometry(List.copyOf(bones), readClips(clips), idle, rightArm, leftArm,
+                minimum.lerp(maximum, 0.5f), 0.85f / extent, size.x > size.z * 1.05f);
+    }
+
+    private static ArmAnchor armAnchor(int index, JsonObject bone, Vector3f pivot, int side) {
+        var cubes = bone.getAsJsonArray("cubes");
+        if (cubes == null || cubes.isEmpty()) {
+            return new ArmAnchor(index, new Vector3f(pivot).add(side * 5.5f, 6, 0));
+        }
+        var cube = cubes.get(0).getAsJsonObject();
+        var center = vector(cube.get("origin"), 0).fma(0.5f, vector(cube.get("size"), 0));
+        return new ArmAnchor(index, center);
     }
 
     private static void addCube(JsonObject cube, List<Face> faces, float textureWidth, float textureHeight) {
@@ -81,7 +107,8 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Vector3f center, 
         Vector3f size = vector(cube.get("size"), 0);
         float inflate = cube.has("inflate") ? cube.get("inflate").getAsFloat() : 0;
         var vertices = new Vector3f[8];
-        Matrix4f rotation = around(vector(cube.get("pivot"), 0), vector(cube.get("rotation"), 0), new Vector3f(), new Vector3f(1));
+        var pivot = cube.has("pivot") ? vector(cube.get("pivot"), 0) : new Vector3f(origin).fma(0.5f, size);
+        Matrix4f rotation = around(pivot, vector(cube.get("rotation"), 0), new Vector3f(), new Vector3f(1));
         for (int i = 0; i < vertices.length; i++) {
             vertices[i] = rotation.transformPosition(new Vector3f(
                     origin.x + ((i & 1) == 0 ? -inflate : size.x + inflate),
@@ -111,19 +138,21 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Vector3f center, 
     }
 
     private static List<Clip> readClips(JsonObject source) {
-        return source.getAsJsonObject("animations").entrySet().stream()
+        return source.entrySet().stream()
                 .filter(entry -> entry.getKey().matches("inspect(_[0-9]+)?"))
                 .sorted(Map.Entry.comparingByKey())
-                .map(entry -> {
-                    var clip = entry.getValue().getAsJsonObject();
-                    Map<String, Movement> movements = new HashMap<>();
-                    for (var bone : clip.getAsJsonObject("bones").entrySet()) {
-                        var channels = bone.getValue().getAsJsonObject();
-                        movements.put(bone.getKey(), new Movement(track(channels.get("position"), 0),
-                                track(channels.get("rotation"), 0), track(channels.get("scale"), 1)));
-                    }
-                    return new Clip(clip.get("animation_length").getAsFloat(), Map.copyOf(movements));
-                }).toList();
+                .map(entry -> readClip(entry.getValue().getAsJsonObject())).toList();
+    }
+
+    private static Clip readClip(JsonObject clip) {
+        Map<String, Movement> movements = new HashMap<>();
+        for (var bone : clip.getAsJsonObject("bones").entrySet()) {
+            var channels = bone.getValue().getAsJsonObject();
+            movements.put(bone.getKey(), new Movement(track(channels.get("position"), 0),
+                    track(channels.get("rotation"), 0), track(channels.get("scale"), 1)));
+        }
+        float length = clip.has("animation_length") ? clip.get("animation_length").getAsFloat() : 0;
+        return new Clip(length, Map.copyOf(movements));
     }
 
     private static Track track(JsonElement element, float neutral) {

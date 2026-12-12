@@ -95,7 +95,7 @@ public final class KnifeScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float delta) {
         graphics.fill(0, 0, width, height, 0xB0101218);
         graphics.fill(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xFF202633);
-        graphics.outline(panelX, panelY, panelX + panelWidth, panelY + panelHeight, 0xFF4A5C71);
+        graphics.outline(panelX, panelY, panelWidth, panelHeight, 0xFF4A5C71);
 
         int centerX = panelX + panelWidth / 2;
         int previewTop = panelY + 27;
@@ -110,7 +110,7 @@ public final class KnifeScreen extends Screen {
                 if (clip != null && elapsed >= clip.duration()) clip = null;
                 var frame = new KnifeRenderer.Frame(draft, clip, elapsed);
                 var state = new KnifePreviewRenderer.State(panelX + 10, previewTop, panelX + panelWidth - 10,
-                        previewBottom, (previewBottom - previewTop) * 0.82f, previewTransform(), frame);
+                        previewBottom, (previewBottom - previewTop) * 1.03f, previewTransform(), frame);
                 ((GuiGraphicsExtractorAccess) graphics).cs2Knifes$getGuiRenderState().addPicturesInPictureState(state);
             }
         }

@@ -32,7 +32,32 @@ final class KnifeArchive {
 
     static List<Knife> load(Path archive) throws IOException {
         try (ZipFile zip = new ZipFile(archive.toFile())) {
-            var index = parse(zip, "knives/index.json").getAsJsonArray();
+            return load(name -> {
+                var entry = zip.getEntry(name);
+                if (entry == null || entry.getSize() > ENTRY_LIMIT) {
+                    throw new IOException("Missing or oversized archive entry: " + name);
+                }
+                return read(zip.getInputStream(entry), name);
+            });
+        }
+    }
+
+    static List<Knife> loadBundled() throws IOException {
+        String root = "/assets/cs2_knifes/bundled/";
+        if (KnifeArchive.class.getResource(root + "knives/index.json") == null) {
+            return List.of(Knife.VANILLA);
+        }
+        return load(name -> read(KnifeArchive.class.getResourceAsStream(root + name), name));
+    }
+
+    @FunctionalInterface
+    private interface EntryReader {
+        byte[] read(String name) throws IOException;
+    }
+
+    private static List<Knife> load(EntryReader reader) throws IOException {
+        try {
+            var index = parse(reader, "knives/index.json").getAsJsonArray();
             if (index.isEmpty() || index.size() > 256) {
                 throw new IOException("Unexpected number of knife appearances");
             }
@@ -47,12 +72,12 @@ final class KnifeArchive {
                 String modelKey = family + "/" + animation;
                 KnifeGeometry geometry = geometries.get(modelKey);
                 if (geometry == null) {
-                    var model = parse(zip, "knives/geo/" + family + ".json").getAsJsonObject();
-                    var clips = parse(zip, "knives/anim/" + animation + ".json").getAsJsonObject();
+                    var model = parse(reader, "knives/geo/" + family + ".json").getAsJsonObject();
+                    var clips = parse(reader, "knives/anim/" + animation + ".json").getAsJsonObject();
                     geometry = KnifeGeometry.read(model, clips);
                     geometries.put(modelKey, geometry);
                 }
-                byte[] png = read(zip, "knives/textures/" + id + ".png");
+                byte[] png = reader.read("knives/textures/" + id + ".png");
                 var pixels = java.nio.ByteBuffer.wrap(png);
                 if (png.length < 24 || pixels.getLong(0) != 0x89504E470D0A1A0AL
                         || pixels.getInt(16) <= 0 || pixels.getInt(16) > 2048
@@ -82,16 +107,13 @@ final class KnifeArchive {
         return value;
     }
 
-    private static JsonElement parse(ZipFile zip, String name) throws IOException {
-        return JsonParser.parseString(new String(read(zip, name), StandardCharsets.UTF_8));
+    private static JsonElement parse(EntryReader reader, String name) throws IOException {
+        return JsonParser.parseString(new String(reader.read(name), StandardCharsets.UTF_8));
     }
 
-    private static byte[] read(ZipFile zip, String name) throws IOException {
-        var entry = zip.getEntry(name);
-        if (entry == null || entry.getSize() > ENTRY_LIMIT) {
-            throw new IOException("Missing or oversized archive entry: " + name);
-        }
-        try (var stream = zip.getInputStream(entry)) {
+    private static byte[] read(java.io.InputStream stream, String name) throws IOException {
+        if (stream == null) throw new IOException("Missing archive entry: " + name);
+        try (stream) {
             byte[] data = stream.readNBytes(ENTRY_LIMIT + 1);
             if (data.length > ENTRY_LIMIT) {
                 throw new IOException("Oversized archive entry: " + name);

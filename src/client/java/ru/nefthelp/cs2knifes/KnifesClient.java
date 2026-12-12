@@ -2,6 +2,7 @@ package ru.nefthelp.cs2knifes;
 
 import com.mojang.blaze3d.platform.InputConstants;
 import com.mojang.blaze3d.platform.NativeImage;
+import com.mojang.blaze3d.vertex.PoseStack;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keymapping.v1.KeyMappingHelper;
@@ -9,10 +10,14 @@ import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegis
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.item.ItemStackRenderState;
 import net.minecraft.client.renderer.texture.DynamicTexture;
+import net.minecraft.client.renderer.texture.OverlayTexture;
+import com.mojang.math.Axis;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.world.entity.HumanoidArm;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -27,6 +32,7 @@ import java.nio.file.StandardCopyOption;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.function.BiConsumer;
 
 public final class KnifesClient implements ClientModInitializer {
     public static final String ID = "cs2_knifes";
@@ -46,17 +52,27 @@ public final class KnifesClient implements ClientModInitializer {
     public void onInitializeClient() {
         PictureInPictureRendererRegistry.register(context -> new KnifePreviewRenderer());
         try {
-            if (Files.isRegularFile(ARCHIVE)) {
-                knives = KnifeArchive.load(ARCHIVE);
-                var preferred = Files.isRegularFile(CONFIG) ? Files.readString(CONFIG).strip() : "";
-                selected = knives.stream().filter(knife -> knife.id().equals(preferred)).findFirst()
-                        .orElseGet(() -> knives.stream().filter(knife -> knife.id().equals("cs2_wt_butterfly"))
-                                .findFirst().orElse(knives.get(1)));
-                if (preferred.equalsIgnoreCase("vanilla")) selected = KnifeArchive.Knife.VANILLA;
-            }
+            knives = KnifeArchive.loadBundled();
         } catch (IOException error) {
-            LOGGER.warn("Could not read the knife archive or selection", error);
+            LOGGER.warn("Could not read the bundled knife assets", error);
         }
+        if (Files.isRegularFile(ARCHIVE)) {
+            try {
+                knives = KnifeArchive.load(ARCHIVE);
+            } catch (IOException error) {
+                LOGGER.warn("Could not read the external knife archive", error);
+            }
+        }
+        String preferred = "";
+        try {
+            if (Files.isRegularFile(CONFIG)) preferred = Files.readString(CONFIG).strip();
+        } catch (IOException error) {
+            LOGGER.warn("Could not read the knife selection", error);
+        }
+        String saved = preferred;
+        selected = knives.stream().filter(knife -> knife.id().equals(saved)).findFirst()
+                .orElseGet(() -> knives.stream().filter(knife -> knife.id().equals("cs2_wt_butterfly"))
+                        .findFirst().orElse(knives.size() > 1 ? knives.get(1) : KnifeArchive.Knife.VANILLA));
 
         var category = KeyMapping.Category.register(Identifier.fromNamespaceAndPath(ID, "controls"));
         var menu = KeyMappingHelper.registerKeyMapping(new KeyMapping("key.cs2_knifes.menu", InputConstants.KEY_K, category));
@@ -130,29 +146,63 @@ public final class KnifesClient implements ClientModInitializer {
     }
 
     public static boolean renderKnife(ItemStackRenderState state, ItemStack stack, ItemDisplayContext context, ItemOwner owner) {
-        var game = Minecraft.getInstance();
         var knife = selected;
-        if (knife.geometry() == null || stack == KnifeScreen.VANILLA_PREVIEW || !stack.is(ItemTags.SWORDS) || !isVanillaSwordModel(stack)) return false;
-        if (!loadTexture(knife)) return false;
-
+        if (!canRender(stack) || !loadTexture(knife)) return false;
         var transform = contextTransform(context, knife.geometry());
-        KnifeGeometry.Clip clip = null;
-        float elapsed = 0;
-        boolean inHand = context == ItemDisplayContext.FIRST_PERSON_LEFT_HAND
-                || context == ItemDisplayContext.FIRST_PERSON_RIGHT_HAND;
-        if (inHand && owner == game.player && stack == inspecting && inspectClip != null) {
-            elapsed = secondsSince(inspectStarted);
-            if (elapsed < inspectClip.duration()) clip = inspectClip;
-        }
-
         var layer = state.newLayer();
         layer.setExtents(KnifeRenderer::extents);
         layer.setUsesBlockLight(true);
         layer.setLocalTransform(transform);
-        layer.setupSpecialModel(KnifeRenderer.INSTANCE, new KnifeRenderer.Frame(knife, clip, elapsed));
+        layer.setupSpecialModel(KnifeRenderer.INSTANCE, new KnifeRenderer.Frame(knife, null, 0));
         state.appendModelIdentityElement(knife.id());
         state.appendModelIdentityElement(archiveGeneration);
         return true;
+    }
+
+    public static boolean renderFirstPerson(ItemStack stack, HumanoidArm primary, boolean freeOffhand, boolean showArms,
+                                            PoseStack pose, SubmitNodeCollector collector, int light,
+                                            BiConsumer<PoseStack, HumanoidArm> submitHand) {
+        var knife = selected;
+        if (!canRender(stack) || knife.geometry().idle() == null || !loadTexture(knife)) return false;
+
+        var geometry = knife.geometry();
+        float elapsed = stack == inspecting && inspectClip != null ? secondsSince(inspectStarted) : 0;
+        var clip = inspectClip != null && elapsed > 0 && elapsed < inspectClip.duration() ? inspectClip : null;
+        var matrices = KnifeRenderer.boneMatrices(geometry, geometry.idle(), clip, elapsed);
+        boolean rightHanded = primary == HumanoidArm.RIGHT;
+        float side = rightHanded ? 1 : -1;
+        pose.pushPose();
+        // Keep Minecraft's equip and attack motion, then place the authored rig relative to the camera.
+        pose.translate(side * -0.40f, 0.24f, 0.27f);
+        pose.scale(-side * 0.045f, 0.045f, 0.045f);
+        KnifeRenderer.submitGeometry(knife, matrices, pose, collector, light, OverlayTexture.NO_OVERLAY, rightHanded);
+        if (showArms) {
+            submitRigHand(pose, matrices, geometry.rightArm(), primary, submitHand);
+            if (freeOffhand) submitRigHand(pose, matrices, geometry.leftArm(), primary.getOpposite(), submitHand);
+        }
+        pose.popPose();
+        return true;
+    }
+
+    private static void submitRigHand(PoseStack pose, Matrix4f[] matrices, KnifeGeometry.ArmAnchor anchor,
+                                      HumanoidArm arm, BiConsumer<PoseStack, HumanoidArm> submitHand) {
+        if (anchor == null) return;
+        pose.pushPose();
+        pose.mulPose(matrices[anchor.bone()]);
+        var center = anchor.center();
+        // Extend the forearm toward the camera while keeping the grip at the authored end of the cube.
+        float forearmLength = 1.45f;
+        pose.translate(center.x, center.y - (forearmLength - 1) * 6, center.z);
+        pose.rotateDegrees(Axis.YP, 180);
+        pose.scale(16, 16 * forearmLength, 16);
+        pose.translate(arm == HumanoidArm.RIGHT ? 6 / 16f : -6 / 16f, -6 / 16f, 0);
+        submitHand.accept(pose, arm);
+        pose.popPose();
+    }
+
+    private static boolean canRender(ItemStack stack) {
+        return selected.geometry() != null && stack != KnifeScreen.VANILLA_PREVIEW
+                && stack.is(ItemTags.SWORDS) && isVanillaSwordModel(stack);
     }
 
     private static boolean isVanillaSwordModel(ItemStack stack) {
