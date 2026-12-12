@@ -1,5 +1,6 @@
 package ru.nefthelp.cs2knifes;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
@@ -127,7 +128,7 @@ public final class KnifeScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 0 && event.x() >= panelX + 10 && event.x() < panelX + panelWidth - 10
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT && event.x() >= panelX + 10 && event.x() < panelX + panelWidth - 10
                 && event.y() >= panelY + 27 && event.y() < previewBottom) {
             rotating = true;
             return true;
@@ -147,7 +148,7 @@ public final class KnifeScreen extends Screen {
 
     @Override
     public boolean mouseReleased(MouseButtonEvent event) {
-        if (rotating && event.button() == 0) {
+        if (rotating && event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             rotating = false;
             return true;
         }
