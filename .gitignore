@@ -1,0 +1,6 @@
+.gradle/
+.loom-cache/
+build/
+run/
+.idea/
+*.iml
