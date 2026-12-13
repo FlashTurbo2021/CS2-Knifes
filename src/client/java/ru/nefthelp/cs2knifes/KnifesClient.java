@@ -19,7 +19,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
-import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
@@ -94,11 +93,11 @@ public final class KnifesClient implements ClientModInitializer {
             boolean clicked = false;
             while (inspect.consumeClick()) clicked = true;
             boolean down = inspect.isDown();
-            boolean pressed = !wasInspectDown && (down || clicked);
+            boolean pressed = client.gui.screen() == null && !wasInspectDown && (down || clicked);
             wasInspectDown = down;
 
             var player = client.player;
-            if (player == null || client.gui.screen() != null || player.isUsingItem()) {
+            if (player == null || player.isUsingItem()) {
                 clearAnimations();
                 return;
             }
@@ -107,7 +106,7 @@ public final class KnifesClient implements ClientModInitializer {
             if (attackClip != null && (player.getItemInHand(attackHand) != attacking
                     || secondsSince(attackStarted) >= attackClip.duration())) attackClip = null;
             if (inspection != null) {
-                if (player.getItemInHand(inspectHand) != inspecting || player.isSwinging()
+                if (player.getItemInHand(inspectHand) != inspecting
                         || inspection.sample(now) >= inspection.clip.duration()) {
                     inspection = null;
                 } else {
@@ -194,10 +193,8 @@ public final class KnifesClient implements ClientModInitializer {
         attackClip = null;
     }
 
-    public static void onSwing(LivingEntity entity, InteractionHand hand) {
-        if (entity != Minecraft.getInstance().player) return;
+    public static void onAttack(ItemStack stack, InteractionHand hand) {
         inspection = null;
-        var stack = entity.getItemInHand(hand);
         if (!canRenderFirstPerson(stack)) return;
         var attacks = selected.geometry().attacks();
         if (attacks.isEmpty()) return;
