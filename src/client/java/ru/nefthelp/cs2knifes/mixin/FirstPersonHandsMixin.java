@@ -14,6 +14,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import ru.nefthelp.cs2knifes.KnifesClient;
+import ru.nefthelp.cs2knifes.glow.HandCaptureRenderer;
 
 @Mixin(FirstPersonHandsAndItemsRenderer.class)
 abstract class FirstPersonHandsMixin {
@@ -26,6 +27,15 @@ abstract class FirstPersonHandsMixin {
 
     @Invoker("swingArm")
     abstract void cs2Knifes$applySwing(float swing, PoseStack pose, int direction, HumanoidArm arm);
+
+    @Inject(method = "submitArmWithItem", at = @At("HEAD"), cancellable = true)
+    private void cs2Knifes$captureSingleHand(PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands,
+                                             float partialTick, float pitch, InteractionHand hand, float swing,
+                                             ItemStack stack, float equip, PoseStack pose,
+                                             SubmitNodeCollector collector, int light, CallbackInfo callback) {
+        var capture = HandCaptureRenderer.getCaptureHand();
+        if (capture != null && hand != capture) callback.cancel();
+    }
 
     @Inject(method = "submitArmWithItem", at = @At("HEAD"), cancellable = true)
     private void cs2Knifes$submitRig(PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands,

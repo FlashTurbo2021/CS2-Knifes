@@ -1,6 +1,7 @@
 package ru.nefthelp.cs2knifes;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.CycleButton;
@@ -89,6 +90,8 @@ public final class KnifeScreen extends Screen {
         }).bounds(panelX + 10, buttonY, buttonWidth, 20).build());
         addRenderableWidget(Button.builder(label("cancel"), button -> onClose())
                 .bounds(panelX + 16 + buttonWidth, buttonY, buttonWidth, 20).build());
+        addRenderableWidget(Button.builder(label("glow"), button -> Minecraft.getInstance().gui.setScreen(new GlowScreen(this)))
+                .bounds(panelX + panelWidth - 82, panelY + 4, 72, 16).build());
     }
 
     @Override

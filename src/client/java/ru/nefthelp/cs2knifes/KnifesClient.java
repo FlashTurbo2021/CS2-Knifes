@@ -26,6 +26,7 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import ru.nefthelp.cs2knifes.glow.GlowSettings;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -58,6 +59,7 @@ public final class KnifesClient implements ClientModInitializer {
 
     @Override
     public void onInitializeClient() {
+        GlowSettings.load();
         PictureInPictureRendererRegistry.register(context -> new KnifePreviewRenderer());
         try {
             knives = KnifeArchive.loadBundled();

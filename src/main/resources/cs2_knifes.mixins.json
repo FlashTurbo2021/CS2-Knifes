@@ -1,6 +1,15 @@
 {
   "required": true,
   "package": "ru.nefthelp.cs2knifes.mixin",
-  "client": ["AttackInputMixin", "FirstPersonHandsMixin", "GuiGraphicsExtractorAccess", "ItemModelResolverMixin"],
-  "injectors": {"defaultRequire": 1}
+  "client": [
+    "AttackInputMixin",
+    "FirstPersonHandsMixin",
+    "GuiGraphicsExtractorAccess",
+    "HandGlowMixin",
+    "ItemModelResolverMixin",
+    "RenderPipelinesInvoker"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
 }

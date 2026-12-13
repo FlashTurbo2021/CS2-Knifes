@@ -16,6 +16,21 @@
 
 В сетевой игре облик видит игрок, установивший мод. Меню доступно на русском и английском языках. Для осмотра от первого лица используются ключевые кадры ножа и позиции рук из архива, а руки отображаются со скином игрока.
 
+## Свечение рук (hand glow)
+
+Настройки доступны прямо в игре: **K** → кнопка «Свечение». В окне переключаются включение, режим («Только нож» / «Все предметы»), стиль (`Bloom`, `Flame`, `Rimlight`), режим цвета, цвета, яркость, радиус и параметры пламени. Огонь включается выбором стиля `Flame`. Изменения сохраняются при закрытии окна.
+
+Эффект перенесён из Hand Glow (Sadness) и работает с тем же набором настроек и значениями по умолчанию. Конфиг лежит в `config/cs2-knifes-glow.properties` и создаётся при первом запуске с теми же ключами `handglow.*`:
+
+- `handglow.enabled` — включить эффект.
+- `handglow.mode` — `Knife` (свечение только когда в руке нож из мода) или `All` (на любой предмет в руке).
+- `handglow.glowStyle` — `Bloom`, `Flame` или `Rimlight`.
+- `handglow.spring`, `handglow.hitDelay`, `handglow.hitDelayTime` — режим Rimlight со следом при движении и задержкой на замахе.
+- `handglow.colorMode` — `Client`, `Static`, `Fade` или `Texture`; `handglow.color`, `handglow.fadeColor1`, `handglow.fadeColor2` — цвета в формате `AARRGGBB`.
+- `handglow.intensity`, `handglow.radius`, `handglow.flameHeight`, `handglow.flameTrail` — яркость, радиус ореола и параметры пламени.
+
+Значения совпадают с Sadness (`Bloom`, `Client`, intensity 1.0, radius 4.0), поэтому готовый конфиг Sadness можно скопировать в `cs2-knifes-glow.properties`. В режиме `Client` используется синий акцент мода, так как отдельной темы у CS2 Knifes нет.
+
 ## Сборка
 
 ```sh
