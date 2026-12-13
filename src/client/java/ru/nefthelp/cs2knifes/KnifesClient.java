@@ -110,8 +110,10 @@ public final class KnifesClient implements ClientModInitializer {
                 if (player.getItemInHand(inspectHand) != inspecting || player.isSwinging()
                         || inspection.sample(now) >= inspection.clip.duration()) {
                     inspection = null;
-                } else if (!down) {
-                    inspection.release(now);
+                } else {
+                    if (pressed) inspection.resume(now);
+                    if (!down) inspection.release(now);
+                    return;
                 }
             }
 
