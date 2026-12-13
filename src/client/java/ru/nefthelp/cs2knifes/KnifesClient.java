@@ -175,6 +175,8 @@ public final class KnifesClient implements ClientModInitializer {
         // Keep Minecraft's equip and attack motion, then place the authored rig relative to the camera.
         pose.translate(side * -0.40f, 0.24f, 0.27f);
         pose.scale(-side * 0.045f, 0.045f, 0.045f);
+        var view = geometry.viewOrigin();
+        pose.translate(3.5f - view.x, 3.5f - view.y, -1 - view.z);
         KnifeRenderer.submitGeometry(knife, matrices, pose, collector, light, OverlayTexture.NO_OVERLAY, rightHanded);
         if (showArms) {
             submitRigHand(pose, matrices, geometry.rightArm(), primary, submitHand);

@@ -13,7 +13,7 @@ import java.util.NavigableMap;
 import java.util.TreeMap;
 
 record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnchor rightArm, ArmAnchor leftArm,
-                     Vector3f center, float fit, boolean lengthAlongX) {
+                     Vector3f viewOrigin, Vector3f center, float fit, boolean lengthAlongX) {
     record ArmAnchor(int bone, Vector3f center) {}
     record Bone(String name, int parent, Vector3f pivot, Vector3f rotation, List<Face> faces) {}
     record Face(Vector3f[] vertices, Vector3f normal, float u, float v, float width, float height) {}
@@ -53,6 +53,7 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
         var restPose = new ArrayList<Matrix4f>();
         ArmAnchor rightArm = null;
         ArmAnchor leftArm = null;
+        Vector3f viewOrigin = new Vector3f(3.5f, 3.5f, -1);
         for (var element : geometry.getAsJsonArray("bones")) {
             var source = element.getAsJsonObject();
             String name = source.get("name").getAsString();
@@ -76,6 +77,7 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
                     maximum.max(position);
                 }
             }
+            if (name.equals("idle_view")) viewOrigin = pivot;
             if (name.equals("righthand_pos")) rightArm = armAnchor(index, source, pivot, 1);
             if (name.equals("lefthand_pos")) leftArm = armAnchor(index, source, pivot, -1);
             indexes.put(name, index);
@@ -89,7 +91,7 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
         var clips = animations.getAsJsonObject("animations");
         var idle = clips.has("static_idle") ? readClip(clips.getAsJsonObject("static_idle")) : null;
         return new KnifeGeometry(List.copyOf(bones), readClips(clips), idle, rightArm, leftArm,
-                minimum.lerp(maximum, 0.5f), 0.85f / extent, size.x > size.z * 1.05f);
+                viewOrigin, minimum.lerp(maximum, 0.5f), 0.85f / extent, size.x > size.z * 1.05f);
     }
 
     private static ArmAnchor armAnchor(int index, JsonObject bone, Vector3f pivot, int side) {
@@ -116,12 +118,18 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
                     origin.z + ((i & 4) == 0 ? -inflate : size.z + inflate)));
         }
         var uv = cube.getAsJsonObject("uv");
-        face(faces, uv, "north", vertices, 1, 0, 2, 3, rotation, 0, 0, -1, textureWidth, textureHeight);
-        face(faces, uv, "south", vertices, 4, 5, 7, 6, rotation, 0, 0, 1, textureWidth, textureHeight);
-        face(faces, uv, "west", vertices, 0, 4, 6, 2, rotation, -1, 0, 0, textureWidth, textureHeight);
-        face(faces, uv, "east", vertices, 5, 1, 3, 7, rotation, 1, 0, 0, textureWidth, textureHeight);
-        face(faces, uv, "up", vertices, 6, 7, 3, 2, rotation, 0, 1, 0, textureWidth, textureHeight);
-        face(faces, uv, "down", vertices, 0, 1, 5, 4, rotation, 0, -1, 0, textureWidth, textureHeight);
+        if (size.x != 0 && size.y != 0) {
+            face(faces, uv, "north", vertices, 1, 0, 2, 3, rotation, 0, 0, -1, textureWidth, textureHeight);
+            face(faces, uv, "south", vertices, 4, 5, 7, 6, rotation, 0, 0, 1, textureWidth, textureHeight);
+        }
+        if (size.y != 0 && size.z != 0) {
+            face(faces, uv, "west", vertices, 0, 4, 6, 2, rotation, -1, 0, 0, textureWidth, textureHeight);
+            face(faces, uv, "east", vertices, 5, 1, 3, 7, rotation, 1, 0, 0, textureWidth, textureHeight);
+        }
+        if (size.x != 0 && size.z != 0) {
+            face(faces, uv, "up", vertices, 6, 7, 3, 2, rotation, 0, 1, 0, textureWidth, textureHeight);
+            face(faces, uv, "down", vertices, 0, 1, 5, 4, rotation, 0, -1, 0, textureWidth, textureHeight);
+        }
     }
 
     private static void face(List<Face> faces, JsonObject uv, String name, Vector3f[] vertices, int a, int b, int c, int d,
@@ -194,8 +202,9 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
 
     static Matrix4f around(Vector3f pivot, Vector3f degrees, Vector3f offset, Vector3f scale) {
         float rad = (float) Math.PI / 180;
+        // Keep positions in the authored axes and convert GeckoLib's Bedrock Euler angles into that basis.
         return new Matrix4f().translate(offset).translate(pivot)
-                .rotateZYX(degrees.z * rad, degrees.y * rad, degrees.x * rad)
+                .rotateZYX(-degrees.z * rad, degrees.y * rad, -degrees.x * rad)
                 .scale(scale).translate(-pivot.x, -pivot.y, -pivot.z);
     }
 }
