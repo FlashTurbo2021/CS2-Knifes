@@ -17,11 +17,14 @@ import net.minecraft.client.renderer.texture.OverlayTexture;
 import com.mojang.math.Axis;
 import net.minecraft.resources.Identifier;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ItemOwner;
 import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import org.joml.Matrix4f;
+import org.joml.Vector3f;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -43,8 +46,14 @@ public final class KnifesClient implements ClientModInitializer {
     private static List<KnifeArchive.Knife> knives = List.of(KnifeArchive.Knife.VANILLA);
     private static KnifeArchive.Knife selected = KnifeArchive.Knife.VANILLA;
     private static ItemStack inspecting = ItemStack.EMPTY;
-    private static KnifeGeometry.Clip inspectClip;
-    private static long inspectStarted;
+    private static InteractionHand inspectHand;
+    private static KnifeInspection inspection;
+    private static boolean wasInspectDown;
+    private static ItemStack attacking = ItemStack.EMPTY;
+    private static InteractionHand attackHand;
+    private static KnifeGeometry.Clip attackClip;
+    private static long attackStarted;
+    private static int nextAttack;
     private static int nextAnimation;
     private static int archiveGeneration;
 
@@ -82,20 +91,39 @@ public final class KnifesClient implements ClientModInitializer {
                 if (client.gui.screen() == null) client.gui.setScreen(new KnifeScreen());
             }
 
+            boolean clicked = false;
+            while (inspect.consumeClick()) clicked = true;
+            boolean down = inspect.isDown();
+            boolean pressed = !wasInspectDown && (down || clicked);
+            wasInspectDown = down;
+
             var player = client.player;
-            if (player == null || client.gui.screen() != null || player.isSwinging() || player.isUsingItem()
-                    || player.getMainHandItem() != inspecting) {
-                inspectClip = null;
+            if (player == null || client.gui.screen() != null || player.isUsingItem()) {
+                clearAnimations();
+                return;
             }
 
-            while (inspect.consumeClick()) {
-                if (client.gui.screen() == null && player != null && !player.isSwinging() && !player.isUsingItem()
-                        && selected.geometry() != null && player.getMainHandItem().is(ItemTags.SWORDS)) {
+            long now = System.nanoTime();
+            if (attackClip != null && (player.getItemInHand(attackHand) != attacking
+                    || secondsSince(attackStarted) >= attackClip.duration())) attackClip = null;
+            if (inspection != null) {
+                if (player.getItemInHand(inspectHand) != inspecting || player.isSwinging()
+                        || inspection.sample(now) >= inspection.clip.duration()) {
+                    inspection = null;
+                } else if (!down) {
+                    inspection.release(now);
+                }
+            }
+
+            if (pressed && attackClip == null && !player.isSwinging()) {
+                var hand = canRenderFirstPerson(player.getMainHandItem()) ? InteractionHand.MAIN_HAND : InteractionHand.OFF_HAND;
+                var stack = player.getItemInHand(hand);
+                if (canRenderFirstPerson(stack)) {
                     var animations = selected.geometry().inspections();
                     if (!animations.isEmpty()) {
-                        inspecting = player.getMainHandItem();
-                        inspectClip = animations.get(Math.floorMod(nextAnimation++, animations.size()));
-                        inspectStarted = System.nanoTime();
+                        inspecting = stack;
+                        inspectHand = hand;
+                        inspection = new KnifeInspection(animations.get(Math.floorMod(nextAnimation++, animations.size())), now, down);
                     }
                 }
             }
@@ -129,7 +157,7 @@ public final class KnifesClient implements ClientModInitializer {
         archiveGeneration++;
         selected = imported.stream().filter(knife -> knife.id().equals(current)).findFirst()
                 .orElse(KnifeArchive.Knife.VANILLA);
-        inspectClip = null;
+        clearAnimations();
     }
 
     static boolean select(KnifeArchive.Knife knife) {
@@ -137,7 +165,7 @@ public final class KnifesClient implements ClientModInitializer {
             Files.createDirectories(CONFIG.getParent());
             Files.writeString(CONFIG, knife.id() + "\n");
             selected = knife;
-            inspectClip = null;
+            clearAnimations();
             return true;
         } catch (IOException error) {
             LOGGER.error("Could not save the selected knife", error);
@@ -159,44 +187,101 @@ public final class KnifesClient implements ClientModInitializer {
         return true;
     }
 
-    public static boolean renderFirstPerson(ItemStack stack, HumanoidArm primary, boolean freeOffhand, boolean showArms,
-                                            PoseStack pose, SubmitNodeCollector collector, int light,
-                                            BiConsumer<PoseStack, HumanoidArm> submitHand) {
-        var knife = selected;
-        if (!canRender(stack) || knife.geometry().idle() == null || !loadTexture(knife)) return false;
+    private static void clearAnimations() {
+        inspection = null;
+        attackClip = null;
+    }
 
+    public static void onSwing(LivingEntity entity, InteractionHand hand) {
+        if (entity != Minecraft.getInstance().player) return;
+        inspection = null;
+        var stack = entity.getItemInHand(hand);
+        if (!canRenderFirstPerson(stack)) return;
+        var attacks = selected.geometry().attacks();
+        if (attacks.isEmpty()) return;
+        attacking = stack;
+        attackHand = hand;
+        attackClip = attacks.get(Math.floorMod(nextAttack++, attacks.size()));
+        attackStarted = System.nanoTime();
+    }
+
+    public static boolean canRenderFirstPerson(ItemStack stack) {
+        return canRender(stack) && selected.geometry().idle() != null && loadTexture(selected);
+    }
+
+    public static boolean hasAttackClips() {
+        return !selected.geometry().attacks().isEmpty();
+    }
+
+    public static boolean hasHelperArm(ItemStack stack) {
+        return canRenderFirstPerson(stack) && selected.geometry().leftArm() != null;
+    }
+
+    public static void renderFirstPerson(ItemStack stack, InteractionHand hand, HumanoidArm primary,
+                                         boolean freeOtherHand, boolean showArms, PoseStack pose,
+                                         SubmitNodeCollector collector, int light,
+                                         BiConsumer<PoseStack, HumanoidArm> submitHand) {
+        var knife = selected;
         var geometry = knife.geometry();
-        float elapsed = stack == inspecting && inspectClip != null ? secondsSince(inspectStarted) : 0;
-        var clip = inspectClip != null && elapsed > 0 && elapsed < inspectClip.duration() ? inspectClip : null;
+        KnifeGeometry.Clip clip = null;
+        float elapsed = 0;
+        if (attackClip != null && stack == attacking && hand == attackHand) {
+            clip = attackClip;
+            elapsed = secondsSince(attackStarted);
+        } else if (inspection != null && stack == inspecting && hand == inspectHand) {
+            clip = inspection.clip;
+            elapsed = inspection.sample(System.nanoTime());
+        }
+        if (clip != null && elapsed >= clip.duration()) clip = null;
         var matrices = KnifeRenderer.boneMatrices(geometry, geometry.idle(), clip, elapsed);
         boolean rightHanded = primary == HumanoidArm.RIGHT;
         float side = rightHanded ? 1 : -1;
         pose.pushPose();
-        // Keep Minecraft's equip and attack motion, then place the authored rig relative to the camera.
+        // Keep Minecraft's equip motion and place the authored rig relative to the camera.
         pose.translate(side * -0.40f, 0.24f, 0.27f);
         pose.scale(-side * 0.045f, 0.045f, 0.045f);
         var view = geometry.viewOrigin();
         pose.translate(3.5f - view.x, 3.5f - view.y, -1 - view.z);
         KnifeRenderer.submitGeometry(knife, matrices, pose, collector, light, OverlayTexture.NO_OVERLAY, rightHanded);
         if (showArms) {
-            submitRigHand(pose, matrices, geometry.rightArm(), primary, submitHand);
-            if (freeOffhand) submitRigHand(pose, matrices, geometry.leftArm(), primary.getOpposite(), submitHand);
+            var grip = geometry.rightArm();
+            if (grip != null) {
+                var center = grip.center();
+                if (geometry.ringGrip() != null) center = ringGripCenter(geometry, matrices, grip);
+                submitRigHand(pose, matrices[grip.bone()], grip, center, primary, submitHand);
+            }
+            var helper = geometry.leftArm();
+            if (freeOtherHand && helper != null) {
+                submitRigHand(pose, matrices[helper.bone()], helper, helper.center(), primary.getOpposite(), submitHand);
+            }
         }
         pose.popPose();
-        return true;
     }
 
-    private static void submitRigHand(PoseStack pose, Matrix4f[] matrices, KnifeGeometry.ArmAnchor anchor,
-                                      HumanoidArm arm, BiConsumer<PoseStack, HumanoidArm> submitHand) {
-        if (anchor == null) return;
+    private static Vector3f ringGripCenter(KnifeGeometry geometry, Matrix4f[] matrices, KnifeGeometry.ArmAnchor hand) {
+        var guide = geometry.ringGrip();
+        var toHand = new Matrix4f(matrices[hand.bone()]).invert();
+        var ring = matrices[guide.ring()].transformPosition(geometry.bones().get(guide.ring()).pivot(), new Vector3f());
+        var blade = matrices[guide.blade()].transformPosition(geometry.bones().get(guide.blade()).pivot(), new Vector3f());
+        toHand.transformPosition(ring);
+        toHand.transformPosition(blade);
+        // Keep the edge of the block-shaped palm at the ring, on the side away from the blade.
+        float clearance = Math.clamp((blade.x - ring.x) * 2, -hand.size().x * 0.55f, hand.size().x * 0.55f);
+        var center = new Vector3f(hand.center());
+        center.x = ring.x - clearance;
+        return center;
+    }
+
+    private static void submitRigHand(PoseStack pose, Matrix4f transform, KnifeGeometry.ArmAnchor anchor,
+                                      Vector3f center, HumanoidArm arm, BiConsumer<PoseStack, HumanoidArm> submitHand) {
         pose.pushPose();
-        pose.mulPose(matrices[anchor.bone()]);
-        var center = anchor.center();
+        pose.mulPose(transform);
         // Extend the forearm toward the camera while keeping the grip at the authored end of the cube.
         float forearmLength = 1.45f;
-        pose.translate(center.x, center.y - (forearmLength - 1) * 6, center.z);
+        var size = anchor.size();
+        pose.translate(center.x, center.y - (forearmLength - 1) * size.y / 2, center.z);
         pose.rotateDegrees(Axis.YP, 180);
-        pose.scale(16, 16 * forearmLength, 16);
+        pose.scale(4 * size.x, 4 / 3f * size.y * forearmLength, 4 * size.z);
         pose.translate(arm == HumanoidArm.RIGHT ? 6 / 16f : -6 / 16f, -6 / 16f, 0);
         submitHand.accept(pose, arm);
         pose.popPose();

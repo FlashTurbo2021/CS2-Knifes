@@ -47,7 +47,11 @@ public final class KnifeRenderer implements SpecialModelRenderer<KnifeRenderer.F
     static Matrix4f[] boneMatrices(KnifeGeometry geometry, KnifeGeometry.Clip idle, KnifeGeometry.Clip clip, float elapsed) {
         var bones = geometry.bones();
         var matrices = new Matrix4f[bones.size()];
-        float fade = clip == null ? 0 : Math.clamp(Math.min(elapsed, clip.duration() - elapsed) / 0.14f, 0, 1);
+        float fade = 0;
+        if (clip != null) {
+            float fadeIn = clip.hold() == null ? 0.055f : 0.14f;
+            fade = Math.clamp(Math.min(elapsed / fadeIn, (clip.duration() - elapsed) / 0.14f), 0, 1);
+        }
         float blend = fade * fade * (3 - 2 * fade);
         for (int i = 0; i < bones.size(); i++) {
             var bone = bones.get(i);
@@ -57,7 +61,15 @@ public final class KnifeRenderer implements SpecialModelRenderer<KnifeRenderer.F
             var offset = baseline == null ? new Vector3f() : baseline.position().at(0, 0);
             var size = baseline == null ? new Vector3f(1) : baseline.scale().at(0, 1);
             if (active != null) {
-                if (!active.position().keys().isEmpty()) offset.lerp(active.position().at(elapsed, 0), blend);
+                if (!active.position().keys().isEmpty()) {
+                    var position = active.position().at(elapsed, 0);
+                    if (clip.hold() == null && bone.name().equals("knife_and_right")) {
+                        // Fit the downward follow-through to Minecraft's first-person framing.
+                        float drop = offset.y - position.y;
+                        position.y += Math.max(0, drop - 4) * 0.65f;
+                    }
+                    offset.lerp(position, blend);
+                }
                 if (!active.scale().keys().isEmpty()) size.lerp(active.scale().at(elapsed, 1), blend);
                 if (!active.rotation().keys().isEmpty()) {
                     var angles = active.rotation().at(elapsed, 0);

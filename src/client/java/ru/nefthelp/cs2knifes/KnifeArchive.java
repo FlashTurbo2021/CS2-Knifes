@@ -74,7 +74,7 @@ final class KnifeArchive {
                 if (geometry == null) {
                     var model = parse(reader, "knives/geo/" + family + ".json").getAsJsonObject();
                     var clips = parse(reader, "knives/anim/" + animation + ".json").getAsJsonObject();
-                    geometry = KnifeGeometry.read(model, clips);
+                    geometry = KnifeGeometry.read(model, clips, animation);
                     geometries.put(modelKey, geometry);
                 }
                 byte[] png = reader.read("knives/textures/" + id + ".png");

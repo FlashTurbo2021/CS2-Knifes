@@ -12,9 +12,10 @@ import java.util.Map;
 import java.util.NavigableMap;
 import java.util.TreeMap;
 
-record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnchor rightArm, ArmAnchor leftArm,
-                     Vector3f viewOrigin, Vector3f center, float fit, boolean lengthAlongX) {
-    record ArmAnchor(int bone, Vector3f center) {}
+record KnifeGeometry(List<Bone> bones, List<Clip> inspections, List<Clip> attacks, Clip idle, ArmAnchor rightArm, ArmAnchor leftArm,
+                     Vector3f viewOrigin, Vector3f center, float fit, boolean lengthAlongX, RingGrip ringGrip) {
+    record RingGrip(int ring, int blade) {}
+    record ArmAnchor(int bone, Vector3f center, Vector3f size) {}
     record Bone(String name, int parent, Vector3f pivot, Vector3f rotation, List<Face> faces) {}
     record Face(Vector3f[] vertices, Vector3f normal, float u, float v, float width, float height) {}
     record Keyframe(Vector3f before, Vector3f after, boolean smooth) {}
@@ -38,9 +39,10 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
         }
     }
     record Movement(Track position, Track rotation, Track scale) {}
-    record Clip(float duration, Map<String, Movement> movement) {}
+    record Clip(float duration, Map<String, Movement> movement, Hold hold) {}
+    record Hold(float start, float end) {}
 
-    static KnifeGeometry read(JsonObject model, JsonObject animations) {
+    static KnifeGeometry read(JsonObject model, JsonObject animations, String animation) {
         var geometry = model.getAsJsonArray("minecraft:geometry").get(0).getAsJsonObject();
         var description = geometry.getAsJsonObject("description");
         float textureWidth = description.get("texture_width").getAsFloat();
@@ -89,19 +91,25 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
             throw new IllegalArgumentException("Invalid knife geometry bounds");
         }
         var clips = animations.getAsJsonObject("animations");
-        var idle = clips.has("static_idle") ? readClip(clips.getAsJsonObject("static_idle")) : null;
-        return new KnifeGeometry(List.copyOf(bones), readClips(clips), idle, rightArm, leftArm,
-                viewOrigin, minimum.lerp(maximum, 0.5f), 0.85f / extent, size.x > size.z * 1.05f);
+        var idle = clips.has("static_idle") ? readClip(clips.getAsJsonObject("static_idle"), animation, "static_idle") : null;
+        RingGrip ringGrip = null;
+        if (animation.equals("cs2_wt_talon") && indexes.containsKey("hexadecagon") && indexes.containsKey("bone3")) {
+            ringGrip = new RingGrip(indexes.get("hexadecagon"), indexes.get("bone3"));
+        }
+        return new KnifeGeometry(List.copyOf(bones), readClips(clips, animation, "inspect(_[0-9]+)?"),
+                readClips(clips, animation, "melee_[0-9]+"), idle, rightArm, leftArm,
+                viewOrigin, minimum.lerp(maximum, 0.5f), 0.85f / extent, size.x > size.z * 1.05f, ringGrip);
     }
 
     private static ArmAnchor armAnchor(int index, JsonObject bone, Vector3f pivot, int side) {
         var cubes = bone.getAsJsonArray("cubes");
         if (cubes == null || cubes.isEmpty()) {
-            return new ArmAnchor(index, new Vector3f(pivot).add(side * 5.5f, 6, 0));
+            return new ArmAnchor(index, new Vector3f(pivot).add(side * 5.5f, 6, 0), new Vector3f(4, 12, 4));
         }
         var cube = cubes.get(0).getAsJsonObject();
-        var center = vector(cube.get("origin"), 0).fma(0.5f, vector(cube.get("size"), 0));
-        return new ArmAnchor(index, center);
+        var size = vector(cube.get("size"), 0);
+        var center = vector(cube.get("origin"), 0).fma(0.5f, size);
+        return new ArmAnchor(index, center, size);
     }
 
     private static void addCube(JsonObject cube, List<Face> faces, float textureWidth, float textureHeight) {
@@ -123,8 +131,8 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
             face(faces, uv, "south", vertices, 4, 5, 7, 6, rotation, 0, 0, 1, textureWidth, textureHeight);
         }
         if (size.y != 0 && size.z != 0) {
-            face(faces, uv, "west", vertices, 0, 4, 6, 2, rotation, -1, 0, 0, textureWidth, textureHeight);
-            face(faces, uv, "east", vertices, 5, 1, 3, 7, rotation, 1, 0, 0, textureWidth, textureHeight);
+            face(faces, uv, "east", vertices, 0, 4, 6, 2, rotation, -1, 0, 0, textureWidth, textureHeight);
+            face(faces, uv, "west", vertices, 5, 1, 3, 7, rotation, 1, 0, 0, textureWidth, textureHeight);
         }
         if (size.x != 0 && size.z != 0) {
             face(faces, uv, "up", vertices, 6, 7, 3, 2, rotation, 0, 1, 0, textureWidth, textureHeight);
@@ -140,19 +148,29 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
         var size = mapping.getAsJsonArray("uv_size");
         if (size == null) return;
         var normal = rotation.transformDirection(new Vector3f(nx, ny, nz));
-        faces.add(new Face(new Vector3f[]{vertices[a], vertices[b], vertices[c], vertices[d]}, normal,
-                corner.get(0).getAsFloat() / textureWidth, corner.get(1).getAsFloat() / textureHeight,
-                size.get(0).getAsFloat() / textureWidth, size.get(1).getAsFloat() / textureHeight));
+        float u = corner.get(0).getAsFloat() / textureWidth;
+        float v = corner.get(1).getAsFloat() / textureHeight;
+        float width = size.get(0).getAsFloat() / textureWidth;
+        float height = size.get(1).getAsFloat() / textureHeight;
+        // Bedrock face UVs are authored in the X-reflected model basis.
+        if (ny == 0) {
+            u += width;
+            width = -width;
+        } else {
+            v += height;
+            height = -height;
+        }
+        faces.add(new Face(new Vector3f[]{vertices[a], vertices[b], vertices[c], vertices[d]}, normal, u, v, width, height));
     }
 
-    private static List<Clip> readClips(JsonObject source) {
+    private static List<Clip> readClips(JsonObject source, String animation, String pattern) {
         return source.entrySet().stream()
-                .filter(entry -> entry.getKey().matches("inspect(_[0-9]+)?"))
+                .filter(entry -> entry.getKey().matches(pattern))
                 .sorted(Map.Entry.comparingByKey())
-                .map(entry -> readClip(entry.getValue().getAsJsonObject())).toList();
+                .map(entry -> readClip(entry.getValue().getAsJsonObject(), animation, entry.getKey())).toList();
     }
 
-    private static Clip readClip(JsonObject clip) {
+    private static Clip readClip(JsonObject clip, String animation, String name) {
         Map<String, Movement> movements = new HashMap<>();
         for (var bone : clip.getAsJsonObject("bones").entrySet()) {
             var channels = bone.getValue().getAsJsonObject();
@@ -160,7 +178,30 @@ record KnifeGeometry(List<Bone> bones, List<Clip> inspections, Clip idle, ArmAnc
                     track(channels.get("rotation"), 0), track(channels.get("scale"), 1)));
         }
         float length = clip.has("animation_length") ? clip.get("animation_length").getAsFloat() : 0;
-        return new Clip(length, Map.copyOf(movements));
+        return new Clip(length, Map.copyOf(movements), name.startsWith("inspect") ? hold(animation, name, length) : null);
+    }
+
+    private static Hold hold(String animation, String name, float length) {
+        // The archive provides complete one-shots. These intervals are the displayed poses in those clips.
+        Hold interval = switch (animation) {
+            case "cs2_wt_bayonet", "cs2_wt_css", "cs2_wt_m9", "cs2_wt_tactical" -> new Hold(2.75f, 3.30f);
+            case "cs2_wt_butterfly" -> switch (name) {
+                case "inspect_1" -> new Hold(1.10f, 1.55f);
+                case "inspect_2" -> new Hold(1.50f, 1.95f);
+                default -> new Hold(1.85f, 2.30f);
+            };
+            case "cs2_wt_karambit" -> new Hold(2.10f, 2.85f);
+            case "cs2_wt_talon" -> name.equals("inspect_1") ? new Hold(1.70f, 1.78f) : new Hold(2.10f, 2.85f);
+            case "cs2_wt_push" -> new Hold(1.35f, 1.60f);
+            case "cs2_wt_skeleton" -> name.equals("inspect_1") ? new Hold(1.63f, 1.75f) : new Hold(3.10f, 3.85f);
+            case "cs2_wt_stiletto" -> new Hold(1.00f, 1.30f);
+            case "lrtactical_dagger" -> new Hold(1.20f, 1.65f);
+            case "lrtactical_karambit" -> new Hold(1.75f, 2.15f);
+            default -> null;
+        };
+        if (interval != null && interval.end() < length) return interval;
+        float pose = length * 0.65f;
+        return new Hold(pose, pose);
     }
 
     private static Track track(JsonElement element, float neutral) {

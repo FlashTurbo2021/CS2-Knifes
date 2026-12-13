@@ -21,20 +21,40 @@ abstract class FirstPersonHandsMixin {
     abstract void cs2Knifes$renderPlayerHand(PoseStack pose, SubmitNodeCollector collector, int light, HumanoidArm arm,
                                             PlayerRenderState player);
 
-    @Inject(method = "submitArmWithItem", at = @At(value = "INVOKE", ordinal = 1, target =
-            "Lnet/minecraft/client/renderer/item/ItemStackRenderState;submit(Lcom/mojang/blaze3d/vertex/PoseStack;Lnet/minecraft/client/renderer/SubmitNodeCollector;III)V"),
-            cancellable = true)
+    @Invoker("applyItemArmTransform")
+    abstract void cs2Knifes$applyEquip(PoseStack pose, HumanoidArm arm, float equip);
+
+    @Invoker("swingArm")
+    abstract void cs2Knifes$applySwing(float swing, PoseStack pose, int direction, HumanoidArm arm);
+
+    @Inject(method = "submitArmWithItem", at = @At("HEAD"), cancellable = true)
     private void cs2Knifes$submitRig(PlayerRenderState player, FirstPersonHandsAndItemsRenderState hands,
                                     float partialTick, float pitch, InteractionHand hand, float swing,
                                     ItemStack stack, float equip, PoseStack pose, SubmitNodeCollector collector,
                                     int light, CallbackInfo callback) {
         var avatar = player.avatarRenderState;
-        if (hand == InteractionHand.MAIN_HAND && avatar != null
-                && KnifesClient.renderFirstPerson(stack, avatar.mainArm, hands.offHandItem.isEmpty(),
-                        !avatar.isInvisible, pose, collector, light,
-                        (handPose, arm) -> cs2Knifes$renderPlayerHand(handPose, collector, light, arm, player))) {
-            pose.popPose();
+        if (avatar == null || hands.isScoping || avatar.isAutoSpinAttack
+                || (avatar.isUsingItem && avatar.useItemHand == hand)) return;
+
+        boolean main = hand == InteractionHand.MAIN_HAND;
+        if (main && stack.isEmpty() && hands.handRenderSelection.renderOffHand
+                && !(avatar.isUsingItem && avatar.useItemHand == InteractionHand.OFF_HAND)
+                && KnifesClient.hasHelperArm(hands.offHandItem)) {
             callback.cancel();
+            return;
         }
+        if (!KnifesClient.canRenderFirstPerson(stack)) return;
+
+        var arm = main ? avatar.mainArm : avatar.mainArm.getOpposite();
+        var other = main ? hands.offHandItem : hands.mainHandItem;
+        pose.pushPose();
+        cs2Knifes$applyEquip(pose, arm, equip);
+        if (swing > 0 && !KnifesClient.hasAttackClips()) {
+            cs2Knifes$applySwing(swing, pose, arm == HumanoidArm.RIGHT ? 1 : -1, arm);
+        }
+        KnifesClient.renderFirstPerson(stack, hand, arm, other.isEmpty(), !avatar.isInvisible, pose, collector, light,
+                (handPose, physicalArm) -> cs2Knifes$renderPlayerHand(handPose, collector, light, physicalArm, player));
+        pose.popPose();
+        callback.cancel();
     }
 }
